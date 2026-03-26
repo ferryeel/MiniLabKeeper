@@ -76,10 +76,10 @@ source venv/bin/activate  # On Windows: venv\Scripts\activate
 # 3. Install Python dependencies
 pip install -r requirements.txt
 
-# 4. Configure VirtualBox Host-Only network (see docs/VBOX_SETUP.md)
+# 4. Configure VirtualBox Host-Only network (see docs/PRACTICAL_TUTORIALS.md #5.1)
 VBoxManage hostonlyif create
 
-# 5. Create VMs (see docs/VM_CREATION.md or run create_vms.sh)
+# 5. Create VMs (see docs/PRACTICAL_TUTORIALS.md #5.2 & docs/VM_CREATION.md)
 bash scripts/create_vms.sh
 
 # 6. Run Flask app
@@ -87,6 +87,17 @@ python app.py
 ```
 
 Then open **http://127.0.0.1:5000** in your browser.
+
+### Learn the Implementation
+
+👉 **Start with**: [docs/PRACTICAL_TUTORIALS.md](docs/PRACTICAL_TUTORIALS.md)
+
+This guide shows you exactly how to:
+- Configure networks (section 5.1)
+- Set up VMs (section 5.2)
+- Write Metasploit scripts (section 5.3)
+- Implement Flask routes (section 5.4)
+- Create automation scripts (section 5.5)
 
 ## 📁 Project Structure
 
@@ -137,14 +148,52 @@ mini-labkeeper/
 ### Details
 See [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) for request/response formats.
 
-## 📚 Week-by-Week Roadmap
+## 📚 Comprehensive Documentation
 
-- **Week 1**: VirtualBox installation + Host-Only network setup
-- **Week 2**: Create 3 VMs with static IPs + snapshots
-- **Week 3**: Network discovery (Nmap) + manual Metasploit exploitation
-- **Week 4**: Flask dashboard with VM start/stop buttons
-- **Week 5**: Automated attack integration + log viewer
-- **Week 6**: Error handling, finalizing docs + demo video
+Detailed guides for each phase of the project:
+
+- **[PRACTICAL_TUTORIALS.md](docs/PRACTICAL_TUTORIALS.md)** ⭐ START HERE
+  - 5.1 - Create Host-Only Network (vboxnet0)
+  - 5.2 - Configure static IP on Kali
+  - 5.3 - Write ms17_010.rc Metasploit script
+  - 5.4 - Flask /lab/attack route implementation
+  - 5.5 - Create run_attack.sh automation script
+  - Debugging tips & troubleshooting
+
+- **[VBOX_SETUP.md](docs/VBOX_SETUP.md)** - VirtualBox installation guide
+  - Download & install VirtualBox 7
+  - Extension Pack installation
+  - Verify VT-x CPU virtualization
+  - Create Host-Only network (detailed steps)
+  - Download required ISO files
+
+- **[VM_CREATION.md](docs/VM_CREATION.md)** - Step-by-step VM setup
+  - Create Windows10 VM with network config
+  - Create Kali Linux VM with Metasploit
+  - Create Android-x86 VM (optional)
+  - Configure static IPs
+  - Test network connectivity
+  - Create clean snapshots
+
+- **[API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md)** - REST API reference
+  - All endpoints with examples
+  - Request/response formats
+  - Error codes & handling
+  - Example workflows with curl
+
+- **[USER_GUIDE.md](docs/USER_GUIDE.md)** - Complete workflow guide
+  - Quick start (2 minutes)
+  - Dashboard features explained
+  - Step-by-step attack workflow
+  - Troubleshooting FAQ
+  - Advanced configuration
+
+- **[TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)** - Architecture & design
+  - System overview & diagrams
+  - Design decisions & rationale
+  - Implementation details
+  - Known limitations
+  - Future enhancements (v2)
 
 ## ⚠️ Important Limitations & Security Notes
 

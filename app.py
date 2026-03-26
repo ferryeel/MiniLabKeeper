@@ -2,6 +2,11 @@
 Mini-LabKeeper: Flask Dashboard for Virtual Lab & Exploit Automation
 Author: Feriel
 Date: 2026-03-26
+
+This application provides a web dashboard to:
+1. Manage virtual machines (Windows10, Kali, Android) via VirtualBox
+2. Orchestrate MS17-010 (EternalBlue) exploitation through Metasploit
+3. Log and display attack results in real-time
 """
 
 from flask import Flask, render_template, jsonify, request
@@ -10,14 +15,19 @@ import json
 import os
 import subprocess
 import logging
+import sys
 
 # Initialize Flask app
 app = Flask(__name__, template_folder='templates')
 
 # Configure logging
 logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler(sys.stdout),
+        logging.FileHandler('logs/flask_app.log')
+    ]
 )
 logger = logging.getLogger(__name__)
 
@@ -159,71 +169,145 @@ def stop_vm(vm_name):
 
 @app.route('/lab/attack', methods=['POST'])
 def run_attack():
-    """Trigger the MS17-010 exploitation attack."""
+    """
+    Déclenche l'exploitation automatique de MS17-010 via le script d'attaque.
+    
+    Workflow:
+    1. Vérifier la disponibilité du script d'attaque
+    2. Exécuter 'scripts/run_attack.sh' en subprocess
+    3. Capturer stdout/stderr
+    4. Sauvegarder dans 'logs/latest.txt'
+    5. Mettre à jour 'status.json' avec les résultats
+    
+    Returns:
+        JSON: {
+            'success': bool,
+            'message': str,
+            'return_code': int,
+            'duration': float,
+            'log_file': str
+        }
+    """
     try:
-        logger.info("Starting MS17-010 attack sequence")
+        logger.info("=" * 50)
+        logger.info("Début de la séquence d'attaque MS17-010")
+        logger.info("=" * 50)
         
-        # Ensure logs directory exists
+        # Étape 1: Vérifier que le script d'attaque existe
         os.makedirs(LOGS_DIR, exist_ok=True)
         
-        # Run attack script
         if not os.path.exists('scripts/run_attack.sh'):
-            return jsonify({'error': 'Attack script not found: scripts/run_attack.sh'}), 404
+            error_msg = 'Script d\'attaque non trouvé: scripts/run_attack.sh'
+            logger.error(error_msg)
+            return jsonify({'error': error_msg}), 404
         
+        logger.debug("Script d'attaque trouvé: scripts/run_attack.sh")
+        
+        # Étape 2: Vérifier les permissions du script
+        import stat
+        script_mode = stat.S_IMODE(os.stat('scripts/run_attack.sh').st_mode)
+        is_executable = bool(script_mode & stat.S_IXUSR)
+        logger.debug(f"Permissions du script: {oct(script_mode)} (exécutable: {is_executable})")
+        
+        # Étape 3: Exécuter le script d'attaque
+        logger.info("Lancement du script d'attaque en subprocess...")
         start_time = datetime.utcnow()
-        result = subprocess.run(
-            ['bash', 'scripts/run_attack.sh'],
-            capture_output=True,
-            text=True,
-            timeout=300  # 5 minute timeout
-        )
+        
+        try:
+            result = subprocess.run(
+                ['bash', 'scripts/run_attack.sh'],
+                capture_output=True,
+                text=True,
+                timeout=300  # 5 minutes max
+            )
+        except FileNotFoundError:
+            error_msg = 'Bash n\'est pas disponible. Sur Windows, utiliser WSL ou Git Bash.'
+            logger.error(error_msg)
+            return jsonify({'error': error_msg}), 500
+        
         end_time = datetime.utcnow()
         duration = (end_time - start_time).total_seconds()
         
-        # Save output to log file
-        log_content = f"""
-=== MS17-010 EternalBlue Attack Log ===
-Timestamp: {start_time.isoformat()}
-Duration: {duration:.2f} seconds
+        logger.info(f"Script d'attaque terminé en {duration:.2f}s (code: {result.returncode})")
+        
+        # Étape 4: Sauvegarder la sortie dans le fichier de log
+        log_file = os.path.join(LOGS_DIR, 'latest.txt')
+        log_content = f"""{'=' * 50}
+MS17-010 EternalBlue - Detailed Attack Log
+{'=' * 50}
+
+Start Time: {start_time.isoformat()}
+End Time: {end_time.isoformat()}
+Total Duration: {duration:.2f} seconds
 Return Code: {result.returncode}
-Status: {'SUCCESS' if result.returncode == 0 else 'FAILED'}
+Status: {'SUCCESS ✓' if result.returncode == 0 else 'FAILED ✗'}
 
---- STDOUT ---
-{result.stdout}
+{'=' * 50}
+--- STDOUT / Attack Output ---
+{'=' * 50}
+{result.stdout if result.stdout else '(No output)'}
 
---- STDERR ---
-{result.stderr}
-=== End Log ===
+{'=' * 50}
+--- STDERR / Error Messages ---
+{'=' * 50}
+{result.stderr if result.stderr else '(No errors)'}
+
+{'=' * 50}
+End of Log
+{'=' * 50}
 """
         
-        log_file = os.path.join(LOGS_DIR, 'latest.txt')
-        with open(log_file, 'w') as f:
-            f.write(log_content)
+        try:
+            with open(log_file, 'w') as f:
+                f.write(log_content)
+            logger.debug(f"Log sauvegardé dans: {log_file}")
+        except IOError as e:
+            logger.error(f"Erreur lors de la sauvegarde du log: {e}")
         
-        # Update status.json
+        # Étape 5: Mettre à jour status.json avec les résultats de l'attaque
+        logger.info("Mise à jour du fichier de statut...")
         status = load_status()
         status['last_attack'] = {
             'date': start_time.isoformat(),
             'success': result.returncode == 0,
-            'duration': duration
+            'duration': duration,
+            'script_exit_code': result.returncode
         }
         save_status(status)
+        logger.debug(f"Status.json mis à jour: success={status['last_attack']['success']}")
         
-        logger.info(f"Attack completed with return code: {result.returncode}")
+        # Étape 6: Retourner la réponse JSON
+        logger.info("=" * 50)
+        logger.info("Attaque terminée")
+        logger.info(f"Résultat: {'SUCCÈS' if result.returncode == 0 else 'ÉCHEC'}")
+        logger.info("=" * 50)
+        
         return jsonify({
             'success': result.returncode == 0,
-            'message': 'Attack executed',
+            'message': 'Attaque terminée avec succès',
             'return_code': result.returncode,
             'duration': duration,
-            'log_file': log_file
+            'log_file': log_file,
+            'timestamp': start_time.isoformat()
         }), 200
         
     except subprocess.TimeoutExpired:
-        logger.error("Attack script timeout")
-        return jsonify({'error': 'Attack execution timeout (5 minutes exceeded)'}), 500
+        logger.error("ERREUR: Le script d'attaque a dépassé le délai d'attente (5 minutes)")
+        return jsonify({
+            'error': 'L\'attaque a dépassé le délai maximum (5 minutes).',
+            'hint': 'Assurez-vous que les VMs sont disponibles et Metasploit installé.'
+        }), 500
+        
+    except ValueError as e:
+        logger.error(f"ERREUR de paramètre: {e}")
+        return jsonify({'error': f'Erreur de paramètre: {str(e)}'}), 400
+        
     except Exception as e:
-        logger.error(f"Error running attack: {e}")
-        return jsonify({'error': str(e)}), 500
+        logger.exception(f"ERREUR inattendue lors de l'attaque: {e}")
+        return jsonify({
+            'error': str(e),
+            'type': type(e).__name__
+        }), 500
 
 
 @app.route('/log', methods=['GET'])
