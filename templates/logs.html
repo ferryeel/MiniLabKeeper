@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Attack Logs - Mini-LabKeeper{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <h1>📋 Attack Logs</h1>
+        <p class="text-muted">Latest output from MS17-010 exploitation attempts</p>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">Latest Attack Output</h5>
+                <button class="btn btn-sm btn-outline-secondary" onclick="location.reload()">
+                    🔄 Refresh
+                </button>
+            </div>
+            <div class="card-body">
+                <pre id="log-content" style="background-color: #f8f9fa; padding: 1rem; border-radius: 4px; overflow-x: auto; max-height: 600px; overflow-y: auto;">{{ log_content }}</pre>
+            </div>
+            <div class="card-footer bg-white border-top">
+                <a href="/" class="btn btn-secondary">← Back to Dashboard</a>
+                <button class="btn btn-outline-secondary float-end" onclick="downloadLogs()">
+                    ⬇️ Download Logs
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_css %}
+<style>
+    pre {
+        font-family: 'Courier New', monospace;
+        font-size: 0.9rem;
+        line-height: 1.4;
+        color: #333;
+    }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function downloadLogs() {
+        const content = document.getElementById('log-content').textContent;
+        const blob = new Blob([content], { type: 'text/plain' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'attack_logs_' + new Date().toISOString().slice(0, 10) + '.txt';
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+    }
+    
+    // Auto-refresh logs every 10 seconds
+    setInterval(function() {
+        fetch(window.location.href)
+            .then(response => response.text())
+            .then(html => {
+                const parser = new DOMParser();
+                const newDoc = parser.parseFromString(html, 'text/html');
+                const newContent = newDoc.querySelector('#log-content').textContent;
+                document.getElementById('log-content').textContent = newContent;
+            });
+    }, 10000);
+</script>
+{% endblock %}
