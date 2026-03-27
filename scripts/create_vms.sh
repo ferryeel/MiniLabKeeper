@@ -76,41 +76,83 @@ create_vm() {
     $VBOX_MANAGE modifyvm "$VM_NAME" --memory "$RAM" --vram "$VRAM"
     $VBOX_MANAGE modifyvm "$VM_NAME" --cpus 2 --acpi on --boot1 dvd --nic1 nat --nic2 hostonly --hostonlyif2 "$NETWORK_NAME"
     
-    # Create virtual hard disk
+    # Create virtual hard disk (disk size varies by VM)
+    local DISK_SIZE=$6
+    if [ -z "$DISK_SIZE" ]; then
+        DISK_SIZE=30720  # Default to 30GB
+    fi
+    
     local DISK_PATH="$VM_PATH/$VM_NAME/${VM_NAME}_disk.vdi"
     mkdir -p "$(dirname "$DISK_PATH")"
-    $VBOX_MANAGE createhd --filename "$DISK_PATH" --size 30720 --format VDI
+    $VBOX_MANAGE createhd --filename "$DISK_PATH" --size "$DISK_SIZE" --format VDI
     
     # Attach storage controller
     $VBOX_MANAGE storagectl "$VM_NAME" --name "IDE" --add ide --controller PIIX4
     $VBOX_MANAGE storageattach "$VM_NAME" --storagectl "IDE" --port 0 --device 0 \
         --type hdd --medium "$DISK_PATH"
     
-    # Attach ISO
-    $VBOX_MANAGE storagectl "$VM_NAME" --name "IDE" --add ide
+    # Attach ISO to secondary IDE port
     $VBOX_MANAGE storageattach "$VM_NAME" --storagectl "IDE" --port 1 --device 0 \
         --type dvddrive --medium "$ISO_FILE"
     
+    # Set boot order (boot from DVD first, then HDD)
+    $VBOX_MANAGE modifyvm "$VM_NAME" --boot1 dvd --boot2 disk
+    
     echo "[✓] VM '$VM_NAME' created successfully"
-    echo "[*] Start VM: VBoxManage startvm $VM_NAME --type headless"
+    echo "    Hardware: ${RAM}MB RAM, ${VRAM}MB VRAM, ${DISK_SIZE}MB disk"
+    echo "    Network: NAT (eth0) + Host-Only (eth1 @ $IP)"
+    echo "    Start VM: VBoxManage startvm $VM_NAME --type gui"
 }
 
 # Create Virtual Machines
-# Note: You need to adjust paths and settings based on your actual ISO files and preferences
-
+echo "[*] Starting VM creation..."
 echo ""
-echo "[*] Note: VM creation requires ISO files to be present."
-echo "[*] Update the ISO paths in this script before running."
-echo ""
-echo "[!] This is a template script. Manual VM creation via VirtualBox GUI is recommended for initial setup."
-echo "[!] See docs/VM_CREATION.md for detailed step-by-step instructions."
 
+# Windows 10 (4 GB RAM, 30 GB disk)
+create_vm "Windows10" 4096 128 "$WIN10_ISO" "192.168.56.10" 30720
+
+# Kali Linux (2 GB RAM, 30 GB disk)
+create_vm "Kali" 2048 64 "$KALI_ISO" "192.168.56.20" 30720
+
+# Android-x86 (1 GB RAM, 8 GB disk)
+create_vm "Android" 1024 32 "$ANDROID_ISO" "192.168.56.30" 8192
+
+# Summary
 echo ""
 echo "========================================"
-echo "Script Note:"
-echo "This script provides helpers for VM automation."
-echo "For Week 1-2, use VirtualBox GUI for VM creation:"
-echo "  1. File → New → Create Virtual Machine"
-echo "  2. Configure 2 network adapters (NAT + Host-Only)"
-echo "  3. Assign static IPs (Windows: 192.168.56.10, Kali: 192.168.56.20, etc.)"
+echo "VM Creation Summary"
+echo "========================================"
+echo ""
+echo "VMs created:"
+$VBOX_MANAGE list vms | grep -E "(Windows10|Kali|Android)"
+
+echo ""
+echo "[✓] All VMs created successfully!"
+echo ""
+echo "NEXT STEPS:"
+echo "1. Start each VM to begin OS installation:"
+echo "   VBoxManage startvm Windows10 --type gui"
+echo "   VBoxManage startvm Kali --type gui"
+echo "   VBoxManage startvm Android --type gui"
+echo ""
+echo "2. During installation, configure your system with:"
+echo "   - Hostname: Windows10 / Kali / Android"
+echo "   - Disk: Use entire disk (auto-partitioning okay)"
+echo ""
+echo "3. After OS installation, set static IPs on eth1 (Host-Only):"
+echo "   Windows10: 192.168.56.10/24"
+echo "   Kali:      192.168.56.20/24"
+echo "   Android:   192.168.56.30/24"
+echo ""
+echo "4. Create clean snapshots after OS setup:"
+echo "   VBoxManage snapshot Windows10 take 'Clean'"
+echo "   VBoxManage snapshot Kali take 'Clean'"
+echo "   VBoxManage snapshot Android take 'Clean'"
+echo ""
+echo "5. Test network connectivity from host:"
+echo "   ping 192.168.56.10  (Windows10)"
+echo "   ping 192.168.56.20  (Kali)"
+echo "   ping 192.168.56.30  (Android)"
+echo ""
+echo "See docs/WEEK2_VM_CREATION.md for detailed instructions."
 echo "========================================"

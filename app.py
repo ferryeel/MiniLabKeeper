@@ -1,359 +1,528 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
-Mini-LabKeeper: Flask Dashboard for Virtual Lab & Exploit Automation
+Mini-LabKeeper Flask Dashboard
+Manages VirtualBox VMs and orchestrates exploitation scenarios
+
 Author: Feriel
 Date: 2026-03-26
-
-This application provides a web dashboard to:
-1. Manage virtual machines (Windows10, Kali, Android) via VirtualBox
-2. Orchestrate MS17-010 (EternalBlue) exploitation through Metasploit
-3. Log and display attack results in real-time
+Version: 0.1
 """
 
-from flask import Flask, render_template, jsonify, request
-from datetime import datetime
-import json
 import os
+import sys
+import json
 import subprocess
 import logging
-import sys
+from pathlib import Path
+from datetime import datetime
+from flask import Flask, render_template, jsonify, request
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
 
 # Initialize Flask app
 app = Flask(__name__, template_folder='templates')
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-key-change-in-production')
 
 # Configure logging
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler('logs/flask_app.log')
+        logging.FileHandler('logs/flask_app.log'),
+        logging.StreamHandler(sys.stdout)
     ]
 )
 logger = logging.getLogger(__name__)
 
-# Constants
-STATUS_FILE = 'status.json'
-LOGS_DIR = 'logs'
-VM_NAMES = ['Windows10', 'Kali', 'Android']
+# Project configuration
+PROJECT_ROOT = Path(__file__).parent
+VBOXMANAGE = os.getenv(
+    'VBOXMANAGE',
+    r"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe"
+)
 
+if not os.path.exists(VBOXMANAGE) and sys.platform != 'win32':
+    # Try WSL path
+    VBOXMANAGE = "/mnt/c/Program Files/Oracle/VirtualBox/VBoxManage.exe"
 
-def load_status():
-    """Load VM status from JSON file."""
-    if os.path.exists(STATUS_FILE):
-        with open(STATUS_FILE, 'r') as f:
-            return json.load(f)
-    return _default_status()
-
-
-def save_status(status):
-    """Save VM status to JSON file."""
-    with open(STATUS_FILE, 'w') as f:
-        json.dump(status, f, indent=2)
-
-
-def _default_status():
-    """Return default status structure."""
-    return {
-        "vms": {
-            "Windows": {"name": "Windows10", "ip": "192.168.56.10", "status": "stopped"},
-            "Kali": {"name": "Kali", "ip": "192.168.56.20", "status": "stopped"},
-            "Android": {"name": "Android", "ip": "192.168.56.30", "status": "stopped"},
-        },
-        "last_attack": {"date": None, "success": None, "duration": None},
+# VM Configuration
+VMS = {
+    'Windows10': {
+        'ip': '192.168.56.10',
+        'name': 'Windows 10 (Target)',
+        'os': 'Windows',
+        'icon': '🪟',
+        'color': 'primary'
+    },
+    'Kali': {
+        'ip': '192.168.56.20',
+        'name': 'Kali Linux (Attacker)',
+        'os': 'Linux',
+        'icon': '🐧',
+        'color': 'danger'
+    },
+    'Android': {
+        'ip': '192.168.56.30',
+        'name': 'Android-x86',
+        'os': 'Android',
+        'icon': '📱',
+        'color': 'success'
     }
+}
 
+# ============================================================================
+# Utility Functions
+# ============================================================================
 
-def get_vm_status_from_vboxmanage(vm_name):
-    """Get actual VM status from VBoxManage."""
-    try:
-        result = subprocess.run(
-            ['VBoxManage', 'showvminfo', vm_name, '--machinereadable'],
-            capture_output=True,
-            text=True,
-            timeout=5
-        )
-        
-        if 'VMState="running"' in result.stdout:
-            return 'running'
-        elif 'VMState="poweroff"' in result.stdout:
-            return 'stopped'
-        else:
-            return 'unknown'
-    except Exception as e:
-        logger.error(f"Error checking VM status for {vm_name}: {e}")
-        return 'unknown'
-
-
-@app.route('/')
-def dashboard():
-    """Main dashboard view - display VM status & controls."""
-    try:
-        status = load_status()
-        
-        # Update VM statuses from VBoxManage
-        for vm_key, vm_info in status['vms'].items():
-            vm_info['status'] = get_vm_status_from_vboxmanage(vm_info['name'])
-        
-        save_status(status)
-        
-        return render_template('dashboard.html', vms=status['vms'], last_attack=status['last_attack'])
-    except Exception as e:
-        logger.error(f"Error loading dashboard: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/vm/<vm_name>/start', methods=['POST'])
-def start_vm(vm_name):
-    """Start a virtual machine."""
-    try:
-        logger.info(f"Starting VM: {vm_name}")
-        
-        # Check if VM already running
-        current_status = get_vm_status_from_vboxmanage(vm_name)
-        if current_status == 'running':
-            return jsonify({'error': f"VM '{vm_name}' is already running"}), 400
-        
-        # Start VM
-        result = subprocess.run(
-            ['VBoxManage', 'startvm', vm_name, '--type', 'headless'],
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        
-        if result.returncode == 0:
-            logger.info(f"VM {vm_name} started successfully")
-            status = load_status()
-            status['vms'][vm_name.split('10' if '10' in vm_name else '')[0]]['status'] = 'running'
-            save_status(status)
-            return jsonify({'success': True, 'message': f"VM '{vm_name}' started"}), 200
-        else:
-            return jsonify({'error': result.stderr}), 500
-    except Exception as e:
-        logger.error(f"Error starting VM {vm_name}: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/vm/<vm_name>/stop', methods=['POST'])
-def stop_vm(vm_name):
-    """Stop a virtual machine."""
-    try:
-        logger.info(f"Stopping VM: {vm_name}")
-        
-        # Check if VM already stopped
-        current_status = get_vm_status_from_vboxmanage(vm_name)
-        if current_status == 'stopped':
-            return jsonify({'error': f"VM '{vm_name}' is already stopped"}), 400
-        
-        # Stop VM
-        result = subprocess.run(
-            ['VBoxManage', 'controlvm', vm_name, 'poweroff'],
-            capture_output=True,
-            text=True,
-            timeout=10
-        )
-        
-        if result.returncode == 0:
-            logger.info(f"VM {vm_name} stopped successfully")
-            status = load_status()
-            vm_key = 'Windows' if 'Windows' in vm_name else ('Kali' if 'Kali' in vm_name else 'Android')
-            status['vms'][vm_key]['status'] = 'stopped'
-            save_status(status)
-            return jsonify({'success': True, 'message': f"VM '{vm_name}' stopped"}), 200
-        else:
-            return jsonify({'error': result.stderr}), 500
-    except Exception as e:
-        logger.error(f"Error stopping VM {vm_name}: {e}")
-        return jsonify({'error': str(e)}), 500
-
-
-@app.route('/lab/attack', methods=['POST'])
-def run_attack():
+def run_command(cmd, timeout=30):
     """
-    Déclenche l'exploitation automatique de MS17-010 via le script d'attaque.
+    Execute a command and return output
     
-    Workflow:
-    1. Vérifier la disponibilité du script d'attaque
-    2. Exécuter 'scripts/run_attack.sh' en subprocess
-    3. Capturer stdout/stderr
-    4. Sauvegarder dans 'logs/latest.txt'
-    5. Mettre à jour 'status.json' avec les résultats
+    Args:
+        cmd: Command list or string to execute
+        timeout: Max execution time in seconds
     
     Returns:
-        JSON: {
-            'success': bool,
-            'message': str,
-            'return_code': int,
-            'duration': float,
-            'log_file': str
-        }
+        dict: {'success': bool, 'output': str, 'error': str, 'returncode': int}
     """
     try:
-        logger.info("=" * 50)
-        logger.info("Début de la séquence d'attaque MS17-010")
-        logger.info("=" * 50)
+        if isinstance(cmd, str):
+            cmd = cmd.split()
         
-        # Étape 1: Vérifier que le script d'attaque existe
-        os.makedirs(LOGS_DIR, exist_ok=True)
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            shell=False
+        )
         
-        if not os.path.exists('scripts/run_attack.sh'):
-            error_msg = 'Script d\'attaque non trouvé: scripts/run_attack.sh'
-            logger.error(error_msg)
-            return jsonify({'error': error_msg}), 404
-        
-        logger.debug("Script d'attaque trouvé: scripts/run_attack.sh")
-        
-        # Étape 2: Vérifier les permissions du script
-        import stat
-        script_mode = stat.S_IMODE(os.stat('scripts/run_attack.sh').st_mode)
-        is_executable = bool(script_mode & stat.S_IXUSR)
-        logger.debug(f"Permissions du script: {oct(script_mode)} (exécutable: {is_executable})")
-        
-        # Étape 3: Exécuter le script d'attaque
-        logger.info("Lancement du script d'attaque en subprocess...")
-        start_time = datetime.utcnow()
-        
-        try:
-            result = subprocess.run(
-                ['bash', 'scripts/run_attack.sh'],
-                capture_output=True,
-                text=True,
-                timeout=300  # 5 minutes max
-            )
-        except FileNotFoundError:
-            error_msg = 'Bash n\'est pas disponible. Sur Windows, utiliser WSL ou Git Bash.'
-            logger.error(error_msg)
-            return jsonify({'error': error_msg}), 500
-        
-        end_time = datetime.utcnow()
-        duration = (end_time - start_time).total_seconds()
-        
-        logger.info(f"Script d'attaque terminé en {duration:.2f}s (code: {result.returncode})")
-        
-        # Étape 4: Sauvegarder la sortie dans le fichier de log
-        log_file = os.path.join(LOGS_DIR, 'latest.txt')
-        log_content = f"""{'=' * 50}
-MS17-010 EternalBlue - Detailed Attack Log
-{'=' * 50}
-
-Start Time: {start_time.isoformat()}
-End Time: {end_time.isoformat()}
-Total Duration: {duration:.2f} seconds
-Return Code: {result.returncode}
-Status: {'SUCCESS ✓' if result.returncode == 0 else 'FAILED ✗'}
-
-{'=' * 50}
---- STDOUT / Attack Output ---
-{'=' * 50}
-{result.stdout if result.stdout else '(No output)'}
-
-{'=' * 50}
---- STDERR / Error Messages ---
-{'=' * 50}
-{result.stderr if result.stderr else '(No errors)'}
-
-{'=' * 50}
-End of Log
-{'=' * 50}
-"""
-        
-        try:
-            with open(log_file, 'w') as f:
-                f.write(log_content)
-            logger.debug(f"Log sauvegardé dans: {log_file}")
-        except IOError as e:
-            logger.error(f"Erreur lors de la sauvegarde du log: {e}")
-        
-        # Étape 5: Mettre à jour status.json avec les résultats de l'attaque
-        logger.info("Mise à jour du fichier de statut...")
-        status = load_status()
-        status['last_attack'] = {
-            'date': start_time.isoformat(),
+        return {
             'success': result.returncode == 0,
-            'duration': duration,
-            'script_exit_code': result.returncode
+            'output': result.stdout,
+            'error': result.stderr,
+            'returncode': result.returncode
         }
-        save_status(status)
-        logger.debug(f"Status.json mis à jour: success={status['last_attack']['success']}")
-        
-        # Étape 6: Retourner la réponse JSON
-        logger.info("=" * 50)
-        logger.info("Attaque terminée")
-        logger.info(f"Résultat: {'SUCCÈS' if result.returncode == 0 else 'ÉCHEC'}")
-        logger.info("=" * 50)
-        
-        return jsonify({
-            'success': result.returncode == 0,
-            'message': 'Attaque terminée avec succès',
-            'return_code': result.returncode,
-            'duration': duration,
-            'log_file': log_file,
-            'timestamp': start_time.isoformat()
-        }), 200
-        
     except subprocess.TimeoutExpired:
-        logger.error("ERREUR: Le script d'attaque a dépassé le délai d'attente (5 minutes)")
-        return jsonify({
-            'error': 'L\'attaque a dépassé le délai maximum (5 minutes).',
-            'hint': 'Assurez-vous que les VMs sont disponibles et Metasploit installé.'
-        }), 500
-        
-    except ValueError as e:
-        logger.error(f"ERREUR de paramètre: {e}")
-        return jsonify({'error': f'Erreur de paramètre: {str(e)}'}), 400
-        
+        return {
+            'success': False,
+            'output': '',
+            'error': f'Command timed out after {timeout} seconds',
+            'returncode': 124
+        }
     except Exception as e:
-        logger.exception(f"ERREUR inattendue lors de l'attaque: {e}")
-        return jsonify({
+        return {
+            'success': False,
+            'output': '',
             'error': str(e),
-            'type': type(e).__name__
-        }), 500
+            'returncode': -1
+        }
 
-
-@app.route('/log', methods=['GET'])
-def view_logs():
-    """Display latest attack logs."""
+def get_vm_status(vm_name):
+    """
+    Get status of a VM
+    
+    Returns:
+        dict: VM status information
+    """
     try:
-        log_file = os.path.join(LOGS_DIR, 'latest.txt')
+        cmd = [VBOXMANAGE, 'showvminfo', vm_name, '--machinereadable']
+        result = run_command(cmd, timeout=5)
         
-        if not os.path.exists(log_file):
-            return render_template('logs.html', log_content='No attack logs yet. Run an attack to see logs here.')
+        if not result['success']:
+            logger.warning(f"Failed to get status for {vm_name}")
+            return {
+                'name': vm_name,
+                'state': 'error',
+                'uptime': None,
+                'ip': VMS[vm_name]['ip'],
+                'memory': 'N/A',
+                'cpus': 'N/A'
+            }
         
-        with open(log_file, 'r') as f:
-            log_content = f.read()
+        # Parse output
+        output_dict = {}
+        for line in result['output'].split('\n'):
+            if '=' in line:
+                key, value = line.split('=', 1)
+                output_dict[key] = value.strip('"')
         
-        return render_template('logs.html', log_content=log_content)
+        state = output_dict.get('VMState', 'poweroff')
+        
+        return {
+            'name': vm_name,
+            'state': 'running' if state == 'running' else 'stopped',
+            'uptime': output_dict.get('UptimeSec', '0'),
+            'ip': VMS[vm_name]['ip'],
+            'memory': output_dict.get('memory', 'N/A'),
+            'cpus': output_dict.get('cpus', 'N/A')
+        }
     except Exception as e:
-        logger.error(f"Error reading logs: {e}")
-        return render_template('logs.html', log_content=f'Error reading logs: {e}')
+        logger.error(f"Error getting VM status: {e}")
+        return {
+            'name': vm_name,
+            'state': 'error',
+            'uptime': None,
+            'ip': VMS[vm_name]['ip'],
+            'memory': 'N/A',
+            'cpus': 'N/A'
+        }
 
+def start_vm(vm_name):
+    """Start a VM with enhanced error handling"""
+    logger.info(f"Starting VM: {vm_name}")
+    
+    # Check if VM is already running
+    status = get_vm_status(vm_name)
+    if status['state'] == 'running':
+        logger.warning(f"VM {vm_name} is already running")
+        return {
+            'success': False,
+            'output': '',
+            'error': f'VM "{vm_name}" is already running. No action needed.',
+            'returncode': 1,
+            'user_message': 'VM is already running'
+        }
+    
+    cmd = [VBOXMANAGE, 'startvm', vm_name, '--type', 'headless']
+    result = run_command(cmd, timeout=30)
+    
+    if result['success']:
+        logger.info(f"VM {vm_name} started successfully")
+        result['user_message'] = f'VM "{vm_name}" is starting (allow 30 seconds for boot)'
+    else:
+        logger.error(f"Failed to start VM {vm_name}: {result['error']}")
+        # Parse error for user-friendly message
+        if 'not found' in result['error'].lower() or 'does not exist' in result['error'].lower():
+            result['user_message'] = f'VM "{vm_name}" not found. Check VM name.'
+        elif 'already running' in result['error'].lower():
+            result['user_message'] = f'VM "{vm_name}" is already running'
+        else:
+            result['user_message'] = f'Failed to start VM: {result["error"][:100]}'
+    
+    return result
 
-@app.route('/api/status', methods=['GET'])
-def api_status():
-    """JSON API endpoint for current status."""
+def stop_vm(vm_name):
+    """Stop a VM gracefully with enhanced error handling"""
+    logger.info(f"Stopping VM: {vm_name}")
+    
+    # Check if VM is already stopped
+    status = get_vm_status(vm_name)
+    if status['state'] == 'stopped':
+        logger.warning(f"VM {vm_name} is already stopped")
+        return {
+            'success': False,
+            'output': '',
+            'error': f'VM "{vm_name}" is already stopped',
+            'returncode': 1,
+            'user_message': 'VM is already stopped'
+        }
+    
+    cmd = [VBOXMANAGE, 'controlvm', vm_name, 'acpipowerbutton']
+    result = run_command(cmd, timeout=30)
+    
+    if result['success']:
+        logger.info(f"VM {vm_name} stop signal sent")
+        result['user_message'] = f'Stop signal sent to "{vm_name}" (allow 10 seconds for shutdown)'
+    else:
+        logger.error(f"Failed to stop VM {vm_name}: {result['error']}")
+        result['user_message'] = f'Failed to stop VM: {result["error"][:100]}'
+    
+    return result
+
+def force_stop_vm(vm_name):
+    """Force stop a VM with enhanced error handling"""
+    logger.info(f"Force stopping VM: {vm_name}")
+    
+    # Check if VM is already stopped
+    status = get_vm_status(vm_name)
+    if status['state'] == 'stopped':
+        logger.warning(f"VM {vm_name} is already stopped")
+        return {
+            'success': False,
+            'output': '',
+            'error': f'VM "{vm_name}" is already stopped',
+            'returncode': 1,
+            'user_message': 'VM is already stopped'
+        }
+    
+    cmd = [VBOXMANAGE, 'controlvm', vm_name, 'poweroff']
+    result = run_command(cmd, timeout=10)
+    
+    if result['success']:
+        logger.info(f"VM {vm_name} force stopped")
+        result['user_message'] = f'VM "{vm_name}" has been force stopped'
+    else:
+        logger.error(f"Failed to force stop VM {vm_name}: {result['error']}")
+        result['user_message'] = f'Failed to force stop VM: {result["error"][:100]}'
+    
+    return result
+
+# ============================================================================
+# Flask Routes
+# ============================================================================
+
+@app.route('/')
+def index():
+    """Display main dashboard"""
     try:
-        status = load_status()
+        # Get status of all VMs
+        vm_statuses = {}
+        for vm_name in VMS.keys():
+            vm_statuses[vm_name] = get_vm_status(vm_name)
         
-        # Update VM statuses
-        for vm_key, vm_info in status['vms'].items():
-            vm_info['status'] = get_vm_status_from_vboxmanage(vm_info['name'])
-        
-        return jsonify(status), 200
+        return render_template(
+            'dashboard.html',
+            vms=VMS,
+            vm_statuses=vm_statuses,
+            timestamp=datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        )
     except Exception as e:
-        logger.error(f"Error fetching API status: {e}")
+        logger.error(f"Error rendering dashboard: {e}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/api/vms', methods=['GET'])
+def api_vms():
+    """Get VM status as JSON"""
+    try:
+        vm_statuses = {}
+        for vm_name in VMS.keys():
+            vm_statuses[vm_name] = get_vm_status(vm_name)
+        
+        return jsonify({
+            'vms': VMS,
+            'statuses': vm_statuses,
+            'timestamp': datetime.now().isoformat()
+        }), 200
+    except Exception as e:
+        logger.error(f"Error fetching VM status: {e}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/vm/<vm_name>/start', methods=['POST'])
+def start(vm_name):
+    """Start a VM (POST request)"""
+    if vm_name not in VMS:
+        return jsonify({'error': f'Unknown VM: {vm_name}'}), 400
+    
+    result = start_vm(vm_name)
+    
+    return jsonify({
+        'success': result['success'],
+        'message': f"VM {vm_name} start signal sent" if result['success'] else result['error'],
+        'output': result['output'],
+        'error': result['error']
+    }), 200 if result['success'] else 500
+
+@app.route('/vm/<vm_name>/stop', methods=['POST'])
+def stop(vm_name):
+    """Stop a VM gracefully (POST request)"""
+    if vm_name not in VMS:
+        return jsonify({'error': f'Unknown VM: {vm_name}'}), 400
+    
+    result = stop_vm(vm_name)
+    
+    return jsonify({
+        'success': result['success'],
+        'message': f"VM {vm_name} stop signal sent" if result['success'] else result['error'],
+        'output': result['output'],
+        'error': result['error']
+    }), 200 if result['success'] else 500
+
+@app.route('/vm/<vm_name>/kill', methods=['POST'])
+def kill(vm_name):
+    """Force stop a VM (POST request)"""
+    if vm_name not in VMS:
+        return jsonify({'error': f'Unknown VM: {vm_name}'}), 400
+    
+    result = force_stop_vm(vm_name)
+    
+    return jsonify({
+        'success': result['success'],
+        'message': f"VM {vm_name} force stopped" if result['success'] else result['error'],
+        'output': result['output'],
+        'error': result['error']
+    }), 200 if result['success'] else 500
+
+@app.route('/lab/attack', methods=['POST'])
+def attack():
+    """Trigger MS17-010 exploitation with comprehensive error checking"""
+    try:
+        logger.info("Attack initiated from dashboard")
+        
+        # Check if both target and attacker are running
+        windows_status = get_vm_status('Windows10')
+        kali_status = get_vm_status('Kali')
+        
+        if windows_status['state'] != 'running':
+            logger.warning("Attack initiation failed: Windows10 not running")
+            return jsonify({
+                'status': 'error',
+                'message': 'Target VM (Windows10) must be running',
+                'user_message': 'Please start Windows10 from the dashboard and wait ~30 seconds for it to fully boot'
+            }), 400
+        
+        if kali_status['state'] != 'running':
+            logger.warning("Attack initiation failed: Kali not running")
+            return jsonify({
+                'status': 'error',
+                'message': 'Attacker VM (Kali) must be running',
+                'user_message': 'Please start Kali from the dashboard and wait ~20 seconds for it to fully boot'
+            }), 400
+        
+        # Check if Metasploit is installed on Kali
+        logger.info("Checking for Metasploit Framework on Kali...")
+        kali_ssh_host = os.getenv('KALI_SSH_HOST', '192.168.56.20')
+        kali_ssh_user = os.getenv('KALI_SSH_USER', 'root')
+        kali_ssh_pass = os.getenv('KALI_SSH_PASS', 'toor')
+        
+        msfconsole_check = run_command(
+            ['ssh', f'{kali_ssh_user}@{kali_ssh_host}', 'which msfconsole'],
+            timeout=10
+        )
+        
+        if not msfconsole_check['success']:
+            logger.error("Metasploit Framework not found on Kali")
+            return jsonify({
+                'status': 'error',
+                'message': 'Metasploit Framework not installed on Kali VM',
+                'user_message': 'Metasploit is not installed. SSH to Kali and run: apt update && apt install -y metasploit-framework',
+                'technical_details': f'msfconsole check failed: {msfconsole_check.get("error", "unknown error")}'
+            }), 400
+        
+        logger.info("Metasploit Framework verified on Kali")
+        
+        # Check if Windows10 SMB service is reachable on port 445
+        logger.info("Checking Windows10 SMB connectivity...")
+        windows_host = os.getenv('WINDOWS_HOST', '192.168.56.10')
+        smb_check = run_command(
+            ['bash', '-c', f'timeout 5 bash -c "echo > /dev/tcp/{windows_host}/445" 2>/dev/null && echo "open" || echo "closed"'],
+            timeout=10
+        )
+        
+        if 'closed' in smb_check['output'].lower():
+            logger.warning(f"SMB port 445 not reachable on {windows_host}")
+            return jsonify({
+                'status': 'error',
+                'message': f'SMB service (port 445) not reachable on Windows10 ({windows_host})',
+                'user_message': 'Windows10 SMB service is not responding. Ensure Windows10 is fully booted and the firewall allows SMB traffic.',
+                'technical_details': 'Port 445 connection test failed'
+            }), 400
+        
+        logger.info("Windows10 SMB service verified")
+        
+        # Run the attack script
+        attack_script = PROJECT_ROOT / 'scripts' / 'run_attack.sh'
+        if not attack_script.exists():
+            logger.error(f"Attack script not found at {attack_script}")
+            return jsonify({
+                'status': 'error',
+                'message': 'Attack script not found',
+                'user_message': 'System configuration error: run_attack.sh not found'
+            }), 500
+        
+        logger.info(f"Executing attack script: {attack_script}")
+        
+        # For Windows, try bash via WSL or Git Bash
+        if sys.platform == 'win32':
+            cmd = ['bash', str(attack_script)]
+        else:
+            cmd = ['bash', str(attack_script)]
+        
+        result = run_command(cmd, timeout=300)
+        
+        # Log the output
+        logger.info(f"Attack execution completed with return code: {result['returncode']}")
+        if result['output']:
+            logger.info(f"Attack output (first 500 chars): {result['output'][:500]}")
+        if result['error']:
+            logger.error(f"Attack stderr: {result['error'][:500]}")
+        
+        return jsonify({
+            'status': 'success' if result['success'] else 'failed',
+            'returncode': result['returncode'],
+            'output': result['output'],
+            'error': result['error'],
+            'user_message': 'Attack completed. Check logs for details.' if result['success'] else 'Attack encountered an error. Check logs for details.'
+        }), 200 if result['success'] else 500
+        
+    except Exception as e:
+        logger.error(f"Attack failed with exception: {e}", exc_info=True)
+        return jsonify({
+            'status': 'error',
+            'message': str(e),
+            'user_message': f'Unexpected error: {str(e)}. Check logs for details.'
+        }), 500
+
+@app.route('/log')
+def view_log():
+    """View attack logs"""
+    try:
+        log_file = PROJECT_ROOT / 'logs' / 'latest.txt'
+        
+        if not log_file.exists():
+            content = "No attack logs yet. Launch an attack from the dashboard to generate logs."
+        else:
+            with open(log_file, 'r') as f:
+                content = f.read()
+        
+        return render_template(
+            'logs.html',
+            log_content=content,
+            log_file=str(log_file)
+        ), 200
+    except Exception as e:
+        logger.error(f"Error reading log: {e}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/health')
+def health():
+    """Health check endpoint"""
+    return jsonify({
+        'status': 'ok',
+        'timestamp': datetime.now().isoformat(),
+        'version': '0.1'
+    }), 200
+
+@app.errorhandler(404)
+def not_found(error):
+    """Handle 404 errors"""
+    return jsonify({'error': 'Route not found'}), 404
+
+@app.errorhandler(500)
+def internal_error(error):
+    """Handle 500 errors"""
+    logger.error(f"Internal server error: {error}")
+    return jsonify({'error': 'Internal server error'}), 500
+
+# ============================================================================
+# Entry point
+# ============================================================================
 
 if __name__ == '__main__':
-    # Ensure directories exist
-    os.makedirs(LOGS_DIR, exist_ok=True)
+    # Create necessary directories
+    logs_dir = PROJECT_ROOT / 'logs'
+    templates_dir = PROJECT_ROOT / 'templates'
+    logs_dir.mkdir(exist_ok=True)
+    templates_dir.mkdir(exist_ok=True)
     
-    # Initialize status file if not exists
-    if not os.path.exists(STATUS_FILE):
-        save_status(_default_status())
+    logger.info("=" * 70)
+    logger.info("Mini-LabKeeper Flask Dashboard")
+    logger.info("=" * 70)
+    logger.info(f"Project root: {PROJECT_ROOT}")
+    logger.info(f"VBoxManage path: {VBOXMANAGE}")
+    logger.info(f"Registered VMs: {', '.join(VMS.keys())}")
+    logger.info("=" * 70)
+    logger.info("Starting Flask development server...")
+    logger.info("Access dashboard at: http://127.0.0.1:5000")
+    logger.info("=" * 70)
     
-    logger.info("Starting Mini-LabKeeper Flask Dashboard")
-    logger.info("Dashboard available at: http://127.0.0.1:5000")
-    
-    # Run Flask app
-    app.run(debug=True, host='127.0.0.1', port=5000)
+    # Run the Flask app
+    app.run(
+        host='127.0.0.1',
+        port=5000,
+        debug=os.getenv('FLASK_ENV') == 'development',
+        use_reloader=True
+    )

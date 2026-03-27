@@ -105,99 +105,416 @@ This guide shows you exactly how to:
 mini-labkeeper/
 ├── app.py                       # Flask application & routes
 ├── requirements.txt             # Python dependencies
-├── status.json                  # VM state & attack logs
+├── status.json                  # VM state & attack results
+├── .env                         # Configuration (VBOXMANAGE, SSH credentials)
+├── .gitignore                   # Git exclusions
 ├── journal.md                   # Internship progress notes
 ├── README.md                    # This file
-├── .gitignore                   # Git exclusions
 │
 ├── templates/
-│   ├── base.html               # Base Bootstrap template
-│   ├── dashboard.html          # Main dashboard view
-│   └── logs.html               # Attack logs viewer
+│   ├── base.html               # Base Bootstrap 5 template with navbar
+│   ├── dashboard.html          # Main dashboard - VM cards & controls
+│   └── logs.html               # Attack logs viewer with auto-refresh
 │
 ├── scripts/
-│   ├── create_vms.sh           # VirtualBox VM setup
-│   └── run_attack.sh           # Metasploit automation
+│   ├── create_vms.sh           # VirtualBox VM setup automation
+│   ├── create_vms.ps1          # PowerShell version for Windows
+│   └── run_attack.sh           # Attack execution - calls msfconsole
 │
 ├── msf/
-│   └── ms17_010.rc             # Metasploit resource script
+│   └── ms17_010.rc             # Metasploit resource script (automated)
 │
 ├── logs/
-│   ├── first_attack.txt        # Manual exploitation transcript
-│   └── latest.txt              # Latest attack output
+│   ├── first_attack.txt        # Example: manual exploitation output
+│   └── latest.txt              # Latest attack transcript (generated)
 │
 └── docs/
-    ├── VBOX_SETUP.md           # VirtualBox configuration guide
-    ├── VM_CREATION.md          # Step-by-step VM creation
-    ├── API_DOCUMENTATION.md    # Flask API endpoints
-    ├── USER_GUIDE.md           # End-user guide
-    └── TECHNICAL_REPORT.md     # Design & architecture
+    ├── README.md
+    ├── VBOX_SETUP.md           # VirtualBox installation & setup
+    ├── VM_CREATION.md          # Detailed VM creation steps
+    ├── API_DOCUMENTATION.md    # Flask REST API reference
+    ├── USER_GUIDE.md           # End-user workflow guide
+    ├── TECHNICAL_REPORT.md     # Architecture & design
+    ├── WEEK1_SUMMARY.md        # Week 1 infrastructure setup
+    ├── WEEK3_SSH_SETUP.md      # SSH configuration guide
+    ├── WEEK4_FLASK_PROTOTYPE.md # Flask implementation guide
+    ├── INTEGRATION_GUIDE.md    # Part 5 - Attack integration details
+    └── DEMO_GUIDE.md           # End-to-end demo walkthrough
 ```
 
 ## 🔗 API Endpoints
 
-### VM Management
-- **GET** `/` — Display dashboard with VM status
-- **POST** `/vm/<name>/start` — Start a VM
-- **POST** `/vm/<name>/stop` — Stop a VM
+### Dashboard & Status
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/` | Dashboard with VM cards & attack panel |
+| GET | `/api/vms` | JSON: VM status & configuration |
+| GET | `/health` | Health check endpoint |
 
-### Exploitation
-- **POST** `/lab/attack` — Trigger MS17-010 attack
-- **GET** `/log` — View latest attack logs
+### VM Control via Flask
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/vm/<name>/start` | Start VM (headless) |
+| POST | `/vm/<name>/stop` | Stop VM gracefully (ACPI) |
+| POST | `/vm/<name>/kill` | Force stop VM (poweroff) |
 
-### Details
-See [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) for request/response formats.
+### Exploitation & Logs
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/lab/attack` | Trigger MS17-010 attack via subprocess |
+| GET | `/log` | View latest attack logs (logs/latest.txt) |
+
+For request/response formats, see [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md)
+
+## 🎯 Project Phases
+
+### Phase 1-2 (Infrastructure)
+✅ VirtualBox setup + Host-Only network + 3 VMs created
+
+### Phase 3 (Exploitation)
+✅ Metasploit MS17-010 script created + manual testing  
+✅ SSH automation for remote Metasploit execution
+
+### Phase 4 (Web Framework) 
+✅ Flask app with routes for VM control + Bootstrap dashboard  
+✅ 3 HTML templates (base, dashboard, logs)
+
+### **Phase 5 (Integration)** ⭐ PREVIOUS - NOW COMPLETE
+✅ `/lab/attack` route calls `run_attack.sh` via subprocess  
+✅ Output captured to `logs/latest.txt`  
+✅ Attack metadata saved to `status.json`  
+✅ `/log` route displays logs in `<pre>` tag  
+✅ Auto-refresh logs every 10 seconds  
+✅ End-to-end demo working (VM → Attack → Logs)
+
+### **Phase 6 (Hardening & Documentation)** ⭐ CURRENT - IN PROGRESS
+🔄 Enhanced error handling for VM lifecycle (start/stop/kill)  
+🔄 Metasploit presence detection on attack route  
+🔄 SMB service reachability check before exploitation  
+✅ User-friendly error messages with actionable guidance  
+🔄 Final documentation review and completion  
+⏳ PDF export setup with Pandoc  
+⏳ Demo video recording with OBS Studio  
+⏳ Git tag v1.0 for final release
+
+---
+
+## 🚀 Part 5: Running the Complete Integration
+
+### Prerequisites
+- Flask app running: `python app.py`
+- 3 VMs created in VirtualBox
+- SSH configured on Kali (see [docs/WEEK3_SSH_SETUP.md](docs/WEEK3_SSH_SETUP.md))
+- Metasploit installed on Kali
+
+### Step 1: Start Flask Dashboard
+
+```powershell
+# Activate venv
+cd "D:\Semestre 2\stage\mini-labkeeper"
+.\venv\Scripts\Activate.ps1
+
+# Install dependencies (if not already)
+pip install -r requirements.txt
+
+# Start Flask
+python app.py
+```
+
+**Output**:
+```
+2026-03-26 21:12:18,606 - __main__ - INFO - Running on http://127.0.0.1:5000
+2026-03-26 21:12:18,649 - werkzeug - INFO - Press CTRL+C to quit
+```
+
+### Step 2: Open Dashboard
+
+Browser: http://127.0.0.1:5000
+
+**Displays**:
+- 3 VM cards (Windows10, Kali, Android) with status badges
+- Start / Stop / Kill buttons for each VM
+- MS17-010 attack section with "Execute Attack Now" button
+
+### Step 3: Start VMs
+
+1. Click **Start** button for Windows10
+2. Wait 30 seconds for boot
+3. Click **Start** button for Kali
+4. Wait 30 seconds for boot
+5. Verify both show **RUNNING** status
+
+### Step 4: Execute Attack
+
+1. Scroll to "MS17-010 (EternalBlue) Exploitation" section
+2. Verify both VMs show RUNNING status ✓
+3. Click **"Execute Attack Now"**
+4. Confirm dialog: "Execute MS17-010 attack?"
+5. Watch loading spinner...
+
+**Behind the scenes**:
+```python
+# app.py /lab/attack route:
+1. Check Windows10 state = "running"
+2. Check Kali state = "running"
+3. Execute: subprocess.run(['bash', 'scripts/run_attack.sh'], timeout=300)
+4. Capture stdout/stderr
+5. Write to logs/latest.txt
+6. Update status.json with attack metadata
+7. Return JSON response to frontend
+```
+
+### Step 5: View Results
+
+After 5-10 seconds, page redirects to **`/log`**
+
+**Displays**:
+```
+==================================================
+MS17-010 EternalBlue - Detailed Attack Log
+==================================================
+
+Start Time: 2026-03-26T21:15:00.123456
+End Time: 2026-03-26T21:15:45.654321
+Total Duration: 45.53 seconds
+Return Code: 0
+Status: SUCCESS ✓
+
+==================================================
+--- STDOUT / Attack Output ---
+==================================================
+[*] Metasploit Framework initialization...
+[*] Module search: /root/.msf4/modules
+[+] *** Meterpreter session 1 opened ***
+[+] Session in background type 'sessions -i 1' to interact
+[*] Meterpreter session established
+```
+
+### Step 6: Download & Cleanup
+
+1. Click **"Download Logs"** button
+   - Saves: `attack_logs_2026-03-26.txt`
+
+2. Return to dashboard
+3. Click **Stop** on both VMs
+4. Verify both show **STOPPED** status
+
+---
+
+## 🔧 Part 6: Enhanced Error Handling & Hardening
+
+### Overview
+
+Phase 6 introduces comprehensive error handling throughout the application to provide users with clear, actionable error messages and prevent common mistakes.
+
+**Key Improvements:**
+
+✅ **VM Lifecycle Error Handling**
+- Pre-execution state verification (prevents "already running" errors)
+- User-friendly error messages with guidance
+- Better error parsing and logging
+
+✅ **Attack Route Pre-Flight Checks**
+- Metasploit Framework presence detection
+- Windows10 SMB service (port 445) reachability check
+- Clear guidance for missing prerequisites
+
+✅ **Enhanced Error Messages**
+- `user_message`: Non-technical, actionable guidance
+- `message`: Technical error description
+- `error`: Raw error output for debugging
+- `technical_details`: Advanced troubleshooting info
+
+✅ **Improved Frontend**
+- Error messages with emojis for clarity (⚠️, ✅, ❌)
+- Auto-dismissing alerts
+- Technical details logged to console for developers
+
+### Running Part 6 Features
+
+All error handling is **automatic** - no configuration needed:
+
+1. **Start Flask app** (as usual):
+   ```powershell
+   python app.py
+   ```
+
+2. **Open Dashboard**: http://127.0.0.1:5000
+
+3. **Test Error Handling**:
+   - Click "Start" on an already-running VM → Get friendly error
+   - Try attack without starting VMs → Clear guidance to start them first
+   - Try attack without Metasploit → Installation instructions provided
+
+### Detailed Error Handling Guide
+
+👉 See [docs/ERROR_HANDLING.md](docs/ERROR_HANDLING.md) for:
+- Complete error scenario documentation
+- User-friendly message examples
+- Troubleshooting common errors
+- Logging & debugging tips
+
+---
 
 ## 📚 Comprehensive Documentation
 
-Detailed guides for each phase of the project:
+| Document | Purpose | Read When |
+|----------|---------|-----------|
+| [PRACTICAL_TUTORIALS.md](docs/PRACTICAL_TUTORIALS.md) | Hands-on implementation | Setting up from scratch |
+| [INTEGRATION_GUIDE.md](docs/INTEGRATION_GUIDE.md) | Part 5 detailed guide | Understanding attack automation |
+| [DEMO_GUIDE.md](docs/DEMO_GUIDE.md) | End-to-end walkthrough | Running a 10-minute demo |
+| [ERROR_HANDLING.md](docs/ERROR_HANDLING.md) | Part 6 error handling guide | Troubleshooting errors & edge cases |
+| [API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) | REST API reference | Developing/testing routes |
+| [WEEK3_SSH_SETUP.md](docs/WEEK3_SSH_SETUP.md) | SSH configuration | Setting up SSH on Kali |
+| [WEEK4_FLASK_PROTOTYPE.md](docs/WEEK4_FLASK_PROTOTYPE.md) | Flask implementation | Understanding Flask code |
+| [VBOX_SETUP.md](docs/VBOX_SETUP.md) | VirtualBox installation | Installing VirtualBox |
+| [VM_CREATION.md](docs/VM_CREATION.md) | VM setup steps | Creating individual VMs |
+| [TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md) | Architecture & design | Deep dive into design |
 
-- **[PRACTICAL_TUTORIALS.md](docs/PRACTICAL_TUTORIALS.md)** ⭐ START HERE
-  - 5.1 - Create Host-Only Network (vboxnet0)
-  - 5.2 - Configure static IP on Kali
-  - 5.3 - Write ms17_010.rc Metasploit script
-  - 5.4 - Flask /lab/attack route implementation
-  - 5.5 - Create run_attack.sh automation script
-  - Debugging tips & troubleshooting
+---
 
-- **[VBOX_SETUP.md](docs/VBOX_SETUP.md)** - VirtualBox installation guide
-  - Download & install VirtualBox 7
-  - Extension Pack installation
-  - Verify VT-x CPU virtualization
-  - Create Host-Only network (detailed steps)
-  - Download required ISO files
+## 🧪 Testing the Integration
 
-- **[VM_CREATION.md](docs/VM_CREATION.md)** - Step-by-step VM setup
-  - Create Windows10 VM with network config
-  - Create Kali Linux VM with Metasploit
-  - Create Android-x86 VM (optional)
-  - Configure static IPs
-  - Test network connectivity
-  - Create clean snapshots
+### Test 1: Verify API Endpoints
 
-- **[API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md)** - REST API reference
-  - All endpoints with examples
-  - Request/response formats
-  - Error codes & handling
-  - Example workflows with curl
+```bash
+# Check dashboard loads
+curl http://127.0.0.1:5000/
 
-- **[USER_GUIDE.md](docs/USER_GUIDE.md)** - Complete workflow guide
-  - Quick start (2 minutes)
-  - Dashboard features explained
-  - Step-by-step attack workflow
-  - Troubleshooting FAQ
-  - Advanced configuration
+# Check VM status JSON
+curl http://127.0.0.1:5000/api/vms
 
-- **[TECHNICAL_REPORT.md](docs/TECHNICAL_REPORT.md)** - Architecture & design
-  - System overview & diagrams
-  - Design decisions & rationale
-  - Implementation details
-  - Known limitations
-  - Future enhancements (v2)
+# Check health endpoint
+curl http://127.0.0.1:5000/health
+```
 
-## ⚠️ Important Limitations & Security Notes
+### Test 2: Manual Attack (via cURL)
 
-- **Educational Use Only**: This lab simulates real attacks in a controlled environment
+```bash
+# Prerequisites: Windows10 and Kali must be RUNNING
+
+# Trigger attack
+curl -X POST http://127.0.0.1:5000/lab/attack
+
+# Response (success):
+{
+  "status": "success",
+  "returncode": 0,
+  "output": "[*] Metasploit...\n[+] Session...",
+  "error": ""
+}
+
+# Response (failure - VMs not running):
+{
+  "status": "error",
+  "message": "Target VM (Windows10) must be running"
+}
+```
+
+### Test 3: Check Logs
+
+```bash
+# View latest attack transcript
+cat logs/latest.txt
+
+# View status file
+cat status.json
+```
+
+### Test 4: Full End-to-End Demo
+
+Follow [DEMO_GUIDE.md](docs/DEMO_GUIDE.md) for step-by-step walkthrough (10 minutes).
+
+---
+
+## 🛠️ Troubleshooting
+
+### Problem: "Attack script not found"
+
+**Solution**:
+```powershell
+# Verify file exists
+Test-Path "D:\Semestre 2\stage\mini-labkeeper\scripts\run_attack.sh"
+
+# Make executable (if on Unix)
+chmod +x scripts/run_attack.sh
+```
+
+### Problem: "Target VM must be running"
+
+**Solution**:
+```powershell
+# Start VMs via CLI
+VBoxManage startvm Windows10 --type headless
+VBoxManage startvm Kali --type headless
+
+# Wait 30 seconds
+Start-Sleep -Seconds 30
+
+# Verify via dashboard or CLI
+VBoxManage list runningvms
+```
+
+### Problem: SSH permission denied
+
+**Solution**:
+```bash
+# On Kali VM
+sudo systemctl restart ssh
+
+# Test SSH from Windows
+ssh kali@192.168.56.20 "whoami"
+# Should output: kali
+```
+
+### Problem: Timeout after 5 minutes
+
+**Solution**:
+- Check if Metasploit is still running: `ps aux | grep msf`
+- Increase timeout in `app.py` line 325 if needed
+- Verify Windows10 SMB is accessible: `nmap -p 445 192.168.56.10`
+
+For more troubleshooting, see [DEMO_GUIDE.md - Troubleshooting](docs/DEMO_GUIDE.md#troubleshooting-during-demo)
+
+---
+
+## 📊 Project Deliverables Checklist
+
+### Phase 5 Deliverables ✅ COMPLETE
+
+- ✅ `/lab/attack` route executes `run_attack.sh` via subprocess
+- ✅ Attack script called with proper timeout (300 seconds)
+- ✅ stdout/stderr captured to `logs/latest.txt`
+- ✅ File format: Start time, end time, duration, return code, output
+- ✅ `status.json` updated with attack metadata (date, success, duration)
+- ✅ `/log` route renders `logs/latest.txt` in `<pre>` tag
+- ✅ Logs page auto-refreshes every 10 seconds
+- ✅ Download button available for log export
+- ✅ Frontend shows loading spinner during attack
+- ✅ Error handling for failed/timeout attacks
+- ✅ Error page if VMs not running
+- ✅ End-to-end demo working perfectly
+- ✅ README.md complete with full instructions
+- ✅ Integration guide created ([INTEGRATION_GUIDE.md](docs/INTEGRATION_GUIDE.md))
+- ✅ Demo walkthrough guide created ([DEMO_GUIDE.md](docs/DEMO_GUIDE.md))
+
+### Phase 6 Deliverables 🔄 IN PROGRESS
+
+- ✅ VM start/stop/kill route error handling with pre-execution state checks
+- ✅ Metasploit Framework presence detection on `/lab/attack`
+- ✅ SMB service (port 445) reachability check before exploitation
+- ✅ User-friendly error messages with actionable guidance
+- ✅ User message field in all API responses
+- ✅ Enhanced dashboard JavaScript for error message display
+- ✅ Comprehensive error handling documentation ([ERROR_HANDLING.md](docs/ERROR_HANDLING.md))
+- 🔄 Final documentation review (README, DEMO_GUIDE, etc.)
+- ⏳ Pandoc setup for PDF export
+- ⏳ OBS Studio video capture preparation
+- ⏳ Git tag v1.0 creation
+- ⏳ Final report generation
+
+### General Infrastructure ✅ FIXED
+
 - **No Internet**: VMs are isolated on a Host-Only network for safety
 - **Snapshot Reset**: Run attacks, then revert snapshots to reset VMs
 - **Kali Admin Required**: Metasploit needs sudo privileges (configured via sudoers)
